@@ -19,6 +19,50 @@ wxDatabase is a library that add database support to wxWidgets. So you will need
 **BUILDING**
 To build wxDatabase, you need to have the database development files for the database you want to connect (that is headers and library). 
 
+## Optional vcpkg build on Windows
+
+Use a fresh build directory and a bootstrapped [vcpkg checkout](https://github.com/microsoft/vcpkg).
+With Visual Studio 2022 and the C++ desktop tools installed, run in PowerShell
+from the project root (adjust the checkout path):
+
+```powershell
+$env:VCPKG_ROOT = 'C:\src\vcpkg'
+if (!(Test-Path samples/wxDatabaseApp.conf)) {
+    Copy-Item samples/wxDatabaseApp.conf.prototype samples/wxDatabaseApp.conf
+}
+cmake -S . -B build/vcpkg -G "Visual Studio 17 2022" -A x64 -DWXDATABASE_USE_VCPKG=ON -DVCPKG_TARGET_TRIPLET=x64-windows -DENABLE_SQLITE=ON -DBUILD_SAMPLE=ON
+cmake --build build/vcpkg --config Release
+cmake --install build/vcpkg --config Release --prefix build/stage
+```
+
+You can also pass the vcpkg toolchain via `-DCMAKE_TOOLCHAIN_FILE=...`.
+With `WXDATABASE_USE_VCPKG` off (the default), the existing dependency
+search and bundled sources remain in use.
+
+CMake selects features from [the manifest](cmake/vcpkg/vcpkg.json) before
+loading the toolchain. wxWidgets is always included.
+
+| Option | Dependency with vcpkg |
+| --- | --- |
+| `ENABLE_ODBC` (on by default) | Windows SDK on Windows, unixODBC elsewhere |
+| `ENABLE_SQLITE` | sqlite3 in place of the bundled amalgamation |
+| `ENABLE_MYSQL` | libmysql |
+| `ENABLE_PGS` | libpq |
+
+Use a dynamic Windows triplet for MySQL and PostgreSQL because the backends
+load their client DLLs at runtime. FreeTDS and Oracle retain their existing
+build procedures. Install any required ODBC drivers and Oracle Instant Client
+separately.
+
+The Windows build copies the triplet's top-level runtime DLLs next to
+`wxdatabase.dll` in `build/vcpkg/bin/Release`, including transitive dependencies.
+Installation places these DLLs and the optional sample in `build/stage/bin`,
+headers in `include` and the import library in `lib`. Use separate staging
+directories for Debug and Release to avoid mixing DLLs. The build copies
+the local sample configuration next to the executable. Installation omits
+it to keep credentials private. To run the installed sample, create
+`wxDatabaseApp.conf` beside it from the prototype.
+
 ## Using Oracle Instant Client
 
 Install Oracle Instant Client Basic for the architecture of your application.

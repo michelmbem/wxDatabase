@@ -16,13 +16,6 @@ if (NOT CMAKE_VERSION VERSION_LESS "3.12")
     cmake_policy(SET CMP0074 NEW)
 endif()
 
-project (wxDatabase)
-string(TOLOWER ${PROJECT_NAME} LIB_OUTPUT_NAME) 
-
-# The version number.
-set (wxDATABASE_VERSION_MAJOR 1)
-set (wxDATABASE_VERSION_MINOR 1)
- 
 #Set Options
 option (ENABLE_ODBC "Enable ODBC Access" ON)
 option (ENABLE_SQLITE "Enable SQLite3 Database" OFF)
@@ -32,6 +25,41 @@ option (ENABLE_MYSQL "Enable MariaDB and MYSQL Database" OFF)
 option (ENABLE_PGS "Enable PostGreSQL Database" OFF)
 option(ENABLE_ORACLE "Enable Oracle Instant Client via ODPI-C" OFF)
 option (BUILD_SAMPLE "Build Sample Application" OFF)
+
+# The vcpkg toolchain resolves manifest features during project().
+option(WXDATABASE_USE_VCPKG "Install dependencies from the wxDatabase manifest" OFF)
+if(WXDATABASE_USE_VCPKG)
+    if(NOT CMAKE_TOOLCHAIN_FILE AND NOT DEFINED ENV{CMAKE_TOOLCHAIN_FILE})
+        file(TO_CMAKE_PATH "$ENV{VCPKG_ROOT}" vcpkg_root)
+        set(CMAKE_TOOLCHAIN_FILE "${vcpkg_root}/scripts/buildsystems/vcpkg.cmake")
+        if(NOT EXISTS "${CMAKE_TOOLCHAIN_FILE}")
+            message(FATAL_ERROR "Set VCPKG_ROOT or pass the vcpkg CMAKE_TOOLCHAIN_FILE")
+        endif()
+    endif()
+    set(VCPKG_MANIFEST_DIR "${CMAKE_CURRENT_SOURCE_DIR}/cmake/vcpkg")
+    if(ENABLE_ODBC)
+        list(APPEND VCPKG_MANIFEST_FEATURES odbc)
+    endif()
+    if(ENABLE_SQLITE)
+        list(APPEND VCPKG_MANIFEST_FEATURES sqlite)
+    endif()
+    if(ENABLE_MYSQL)
+        list(APPEND VCPKG_MANIFEST_FEATURES mysql)
+    endif()
+    if(ENABLE_PGS)
+        list(APPEND VCPKG_MANIFEST_FEATURES postgresql)
+    endif()
+endif()
+
+project (wxDatabase)
+if(WXDATABASE_USE_VCPKG AND NOT VCPKG_MANIFEST_MODE)
+    message(FATAL_ERROR "Use a fresh build directory with the vcpkg toolchain in manifest mode")
+endif()
+string(TOLOWER ${PROJECT_NAME} LIB_OUTPUT_NAME)
+
+# The version number.
+set (wxDATABASE_VERSION_MAJOR 1)
+set (wxDATABASE_VERSION_MINOR 1)
 
 if(MSVC)
     add_compile_options(/wd4005 /wd4189 /wd4996)
@@ -55,7 +83,7 @@ set(CMAKE_MODULE_PATH ${CMAKE_MODULE_PATH} "${CMAKE_CURRENT_SOURCE_DIR}/cmake/Mo
 
 # Homebrew installs client SDKs under opt prefixes which the legacy find
 # modules do not search by themselves.
-if(APPLE)
+if(APPLE AND NOT WXDATABASE_USE_VCPKG)
     list(PREPEND CMAKE_PREFIX_PATH
         /opt/homebrew/opt/mysql-client
         /opt/homebrew/opt/libpq
@@ -81,14 +109,13 @@ file(GLOB CORE_DB_SRC "src/database/*.cpp")
 #append to main SRC
 list(APPEND SOURCES ${CORE_DB_SRC})   
 
-#Check wxWidgets first and fail if does not exist
-find_package(wxWidgets REQUIRED)
-if(wxWidgets_FOUND) 
-	include(${wxWidgets_USE_FILE})  
-else(wxWidgets_FOUND)
-    #This message does not seem to be sent, even if wxWidgets is not found.
-	message(FATAL_ERROR "wxWidgets Not Found. Please add it to System path")
-endif(wxWidgets_FOUND)
+if(WXDATABASE_USE_VCPKG)
+    find_package(wxWidgets CONFIG REQUIRED COMPONENTS base core xml)
+    set(wxWidgets_LIBRARIES wx::core wx::xml wx::base)
+else()
+    find_package(wxWidgets REQUIRED)
+    include(${wxWidgets_USE_FILE})
+endif()
 
 #Support for ODBC?
 if (ENABLE_ODBC)
@@ -110,7 +137,10 @@ endif (ENABLE_ODBC)
 
 #Support for SQLite3?
 if (ENABLE_SQLITE)
-    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/vendors/sqlite3/sqlite3.h")
+    if(WXDATABASE_USE_VCPKG)
+        find_package(unofficial-sqlite3 CONFIG REQUIRED)
+        set(SQLITE3_LIBRARIES unofficial::sqlite3::sqlite3)
+    elseif(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/vendors/sqlite3/sqlite3.h")
         include_directories("${CMAKE_CURRENT_SOURCE_DIR}/vendors/sqlite3")
         list(APPEND SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/vendors/sqlite3/sqlite3.c")
         message(STATUS "Using bundled SQLite amalgamation")
@@ -228,43 +258,34 @@ endif (ENABLE_TDS)
 
 #Support for MySQL?
 if (ENABLE_MYSQL)
-    find_package(MySQL)
-    if(MYSQL_FOUND)
-        #add MySQL include. libs are seemed to dealt with in find_package
-        include_directories(${MYSQL_INCLUDE_DIR})
-        list(APPEND LINKER_DIRS  ${MYSQL_LIB_DIR})
-        list(APPEND MYSQL_CLIENT_LIBS ${MYSQL_LIBRARIES})
-
-        #add wxDatabase MySQL Include and sources for compiling
-        INCLUDE_DIRECTORIES(${CMAKE_CURRENT_SOURCE_DIR}/include/database/mysql)
-
-        #append to main SRC
-        file(GLOB CORE_MYSQL_SRC "src/database/mysql/*.cpp")
-        list(APPEND SOURCES ${CORE_MYSQL_SRC})
-        #Tell CMake to Pass this variable_requires
-        add_definitions(-DwxUSE_DATABASE_MYSQL=1)
+    if(WXDATABASE_USE_VCPKG)
+        find_package(unofficial-libmysql CONFIG REQUIRED)
+        set(MYSQL_CLIENT_LIBS unofficial::libmysql::libmysql)
     else()
-        find_package(MariaDB REQUIRED)
-        if(MARIADB_FOUND)
+        find_package(MySQL)
+        if(MYSQL_FOUND)
+            include_directories(${MYSQL_INCLUDE_DIR})
+            list(APPEND LINKER_DIRS ${MYSQL_LIB_DIR})
+            list(APPEND MYSQL_CLIENT_LIBS ${MYSQL_LIBRARIES})
+        else()
+            find_package(MariaDB REQUIRED)
             include_directories(${MARIADB_INCLUDE_DIR})
-            list(APPEND LINKER_DIRS  ${MARIADB_LIBRARY_DIR})
+            list(APPEND LINKER_DIRS ${MARIADB_LIBRARY_DIR})
             list(APPEND MYSQL_CLIENT_LIBS mariadb)
-
-            #add wxDatabase MySQL Include and sources for compiling
-            INCLUDE_DIRECTORIES(${CMAKE_CURRENT_SOURCE_DIR}/include/database/mysql)
-
-            #append to main SRC
-            file(GLOB CORE_MYSQL_SRC "src/database/mysql/*.cpp")
-            list(APPEND SOURCES ${CORE_MYSQL_SRC})
-            #Tell CMake to Pass this variable_requires
-            add_definitions(-DwxUSE_DATABASE_MYSQL=1)
-        endif(MARIADB_FOUND)
-    endif(MYSQL_FOUND)
+        endif()
+    endif()
+    include_directories(${CMAKE_CURRENT_SOURCE_DIR}/include/database/mysql)
+    file(GLOB CORE_MYSQL_SRC "src/database/mysql/*.cpp")
+    list(APPEND SOURCES ${CORE_MYSQL_SRC})
+    add_definitions(-DwxUSE_DATABASE_MYSQL=1)
 endif (ENABLE_MYSQL)
 
 #Support for PostgreSQL?
 if (ENABLE_PGS)
     find_package(PostgreSQL REQUIRED)
+    if(WXDATABASE_USE_VCPKG)
+        set(PostgreSQL_LIBRARIES PostgreSQL::PostgreSQL)
+    endif()
     if(PostgreSQL_FOUND)
         #add PGS include. libs are seemed to dealt with in find_package
         include_directories(${PostgreSQL_INCLUDE_DIRS})
@@ -355,21 +376,32 @@ if(BUILD_SAMPLE) #build Samples
 	target_compile_features(wxDatabaseApp PRIVATE cxx_std_14)
 	target_link_libraries(wxDatabaseApp ${LIB_OUTPUT_NAME} ${wxWidgets_LIBRARIES})
 
-	if(WIN32)
-		set_target_properties(wxDatabaseApp PROPERTIES LINK_FLAGS_DEBUG "/SUBSYSTEM:CONSOLE /ENTRY:wxDatabaseApp::OnRun")
-		set_target_properties(wxDatabaseApp PROPERTIES LINK_FLAGS_RELEASE "/SUBSYSTEM:CONSOLE /ENTRY:wxDatabaseApp::OnRun")
-	endif(WIN32)
+    if(WIN32)
+        add_custom_command(TARGET wxDatabaseApp POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                "${SAMPLE_CONF_SOURCE}" "$<TARGET_FILE_DIR:wxDatabaseApp>"
+            VERBATIM)
+    endif()
 endif(BUILD_SAMPLE) 
+
+set(database_runtime_dir lib)
+set(sample_runtime_dir samples)
+if(WIN32 AND WXDATABASE_USE_VCPKG)
+    set(database_runtime_dir bin)
+    set(sample_runtime_dir bin)
+    set_target_properties(${LIB_OUTPUT_NAME} PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${EXECUTABLE_OUTPUT_PATH}")
+    include(cmake/vcpkg/Deploy.cmake)
+endif()
 
 #Install 
 install (DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/include/ DESTINATION include)
 install (TARGETS ${LIB_OUTPUT_NAME}
         ARCHIVE DESTINATION lib
         LIBRARY DESTINATION lib
-        RUNTIME DESTINATION lib
+        RUNTIME DESTINATION ${database_runtime_dir}
         COMPONENT library
 )
 
 if(BUILD_SAMPLE)
-    install (TARGETS wxDatabaseApp RUNTIME DESTINATION samples)
+    install (TARGETS wxDatabaseApp RUNTIME DESTINATION ${sample_runtime_dir})
 endif(BUILD_SAMPLE)

@@ -67,7 +67,7 @@ private:
 #endif
 };
 
-wxIMPLEMENT_APP(wxDatabaseApp);
+wxIMPLEMENT_APP_CONSOLE(wxDatabaseApp);
 
 static wxString GetSampleConfigPath()
 {
