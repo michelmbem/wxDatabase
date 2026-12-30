@@ -41,8 +41,8 @@
 class wxDatabaseApp : public wxAppConsole
 {
 public:
-    bool OnInit();
-    int OnRun();
+    bool OnInit() override;
+    int OnRun() override;
 
 private:
     void RunDatabaseTest(const std::unique_ptr<wxDatabase>& database, const wxString& backendName);
@@ -63,7 +63,7 @@ private:
     void TestPostgreSQL();
 #endif
 #if wxUSE_DATABASE_ORACLE
-    bool TestOracle(bool interactive);
+    void TestOracle();
 #endif
 };
 
@@ -89,69 +89,57 @@ bool wxDatabaseApp::OnInit()
 
 int wxDatabaseApp::OnRun()
 {
-#if wxUSE_DATABASE_ORACLE
-    if (argc == 2 && wxString(argv[1]) == "--oracle-test")
-    {
-        try
-        {
-            return TestOracle(false) ? 0 : 1;
-        }
-        catch (const wxDatabaseException& e)
-        {
-            wxPuts(e.GetErrorMessage());
-            return 1;
-        }
-    }
-#endif
     for (;;)
     {
-        std::cout << "\nwxDatabaseApp - select a backend to test\n";
-        long nextChoice = 1;
+        std::cout << std::endl << "wxDatabaseApp - select a backend to test" << std::endl;
+        int nextChoice = 1;
 #if wxUSE_DATABASE_ODBC
-        const long odbcChoice = nextChoice++;
+        const int odbcChoice = nextChoice++;
 #endif
 #if wxUSE_DATABASE_SQLITE
-        const long sqliteChoice = nextChoice++;
+        const int sqliteChoice = nextChoice++;
 #endif
 #if wxUSE_DATABASE_TDS
-        const long tdsChoice = nextChoice++;
+        const int tdsChoice = nextChoice++;
 #endif
 #if wxUSE_DATABASE_MYSQL
-        const long mysqlChoice = nextChoice++;
+        const int mysqlChoice = nextChoice++;
 #endif
 #if wxUSE_DATABASE_POSTGRESQL
-        const long postgresChoice = nextChoice++;
+        const int postgresChoice = nextChoice++;
+#endif
+#if wxUSE_DATABASE_ORACLE
+        const int oracleChoice = nextChoice++;
 #endif
 
 #if wxUSE_DATABASE_ODBC
-        std::cout << odbcChoice << ". ODBC\n";
+        std::cout << odbcChoice << ". ODBC" << std::endl;
 #endif
 #if wxUSE_DATABASE_SQLITE
-        std::cout << sqliteChoice << ". SQLite\n";
+        std::cout << sqliteChoice << ". SQLite" << std::endl;
 #endif
 #if wxUSE_DATABASE_TDS
-        std::cout << tdsChoice << ". (Free)TDS\n";
+        std::cout << tdsChoice << ". TDS" << std::endl;
 #endif
 #if wxUSE_DATABASE_MYSQL
-        std::cout << mysqlChoice << ". MySQL\n";
+        std::cout << mysqlChoice << ". MySQL" << std::endl;
 #endif
 #if wxUSE_DATABASE_POSTGRESQL
-        std::cout << postgresChoice << ". PostgreSQL\n";
+        std::cout << postgresChoice << ". PostgreSQL" << std::endl;
 #endif
 #if wxUSE_DATABASE_ORACLE
-        const long oracleChoice = nextChoice++;
-        std::cout << oracleChoice << ". Oracle Instant Client\n";
+        std::cout << oracleChoice << ". Oracle" << std::endl;
 #endif
-        std::cout << "0. Exit\nChoice: " << std::flush;
+        std::cout << "0. Exit" << std::endl << "Choice: " << std::flush;
 
         std::string input;
         if (!std::getline(std::cin, input))
             return 0;
 
-        long choice = -1;
-        if (!wxString::FromUTF8(input.c_str()).ToLong(&choice))
+        int choice = -1;
+        if (!wxString::FromUTF8(input.c_str()).ToInt(&choice))
         {
-            std::cout << "Invalid choice.\n";
+            std::cout << "Invalid choice." << std::endl;
             continue;
         }
         if (choice == 0)
@@ -176,14 +164,10 @@ int wxDatabaseApp::OnRun()
             if (choice == postgresChoice) { TestPostgreSQL(); handled = true; }
 #endif
 #if wxUSE_DATABASE_ORACLE
-            if (choice == oracleChoice)
-            {
-                wxPuts(TestOracle(true) ? "Oracle: test passed." : "Oracle: test failed.");
-                handled = true;
-            }
+            if (choice == oracleChoice) { TestOracle(); handled = true; }
 #endif
             if (!handled)
-                std::cout << "That backend is not enabled in this build.\n";
+                std::cout << "That backend is not enabled in this build." << std::endl;
         }
         catch (const wxDatabaseException& e)
         {
@@ -204,6 +188,9 @@ void wxDatabaseApp::RunDatabaseTest(const std::unique_ptr<wxDatabase>& database,
     }
 
     const wxString dropTestTable = "DROP TABLE IF EXISTS wxDatabaseAppTest";
+    const wxString createTestTable = backendName == "Oracle"
+            ? "CREATE TABLE wxDatabaseAppTest (ID NUMBER(5) PRIMARY KEY, Name VARCHAR2(50) NOT NULL)"
+            : "CREATE TABLE wxDatabaseAppTest (ID INTEGER PRIMARY KEY, Name VARCHAR(50) NOT NULL)";
     const std::vector<std::tuple<int, wxString>> testData = {
         {1, wxT("wxDatabase")},
         {2, wxT("backend test")},
@@ -216,7 +203,7 @@ void wxDatabaseApp::RunDatabaseTest(const std::unique_ptr<wxDatabase>& database,
     database->RunQuery(dropTestTable);
 
     wxPuts(backendName + ": creating test table...");
-    database->RunQuery("CREATE TABLE wxDatabaseAppTest (ID INTEGER PRIMARY KEY, Name VARCHAR(50) NOT NULL)");
+    database->RunQuery(createTestTable);
 
     wxPuts(backendName + ": inserting test rows...");
     wxPreparedStatement* stmt = database->PrepareStatement("INSERT INTO wxDatabaseAppTest (ID, Name) VALUES (?, ?)");
@@ -249,8 +236,7 @@ void wxDatabaseApp::RunDatabaseTest(const std::unique_ptr<wxDatabase>& database,
 #if wxUSE_DATABASE_ODBC
 void wxDatabaseApp::TestODBC()
 {
-    const std::unique_ptr<wxFileConfig> config = LoadSampleConfig();
-
+    const auto config = LoadSampleConfig();
     wxString connection;
     config->Read("/ODBC/Connection", &connection);
 
@@ -263,9 +249,8 @@ void wxDatabaseApp::TestODBC()
 #if wxUSE_DATABASE_SQLITE
 void wxDatabaseApp::TestSQLite()
 {
-    const std::unique_ptr<wxFileConfig> config = LoadSampleConfig();
+    const auto config = LoadSampleConfig();
     const wxFileName executablePath(wxStandardPaths::Get().GetExecutablePath());
-
     wxString databaseName;
     config->Read("/SQLite/database", &databaseName);
 
@@ -281,8 +266,7 @@ void wxDatabaseApp::TestSQLite()
 #if wxUSE_DATABASE_TDS
 void wxDatabaseApp::TestTDS()
 {
-    const std::unique_ptr<wxFileConfig> config = LoadSampleConfig();
-
+    const auto config = LoadSampleConfig();
     wxString freetds, host, databaseName, user, password, version;
     config->Read("/TDS/freetds", &freetds);
     config->Read("/TDS/server", &host);
@@ -291,7 +275,7 @@ void wxDatabaseApp::TestTDS()
     config->Read("/TDS/password", &password);
     config->Read("/TDS/version", &version);
 
-    int tdsVersion = wxTdsDatabase::TDS_74;
+    int tdsVersion;
     if (version == "4.2") tdsVersion = wxTdsDatabase::TDS_42;
     else if (version == "4.6") tdsVersion = wxTdsDatabase::TDS_46;
     else if (version == "5.0") tdsVersion = wxTdsDatabase::TDS_50;
@@ -299,19 +283,19 @@ void wxDatabaseApp::TestTDS()
     else if (version == "7.1") tdsVersion = wxTdsDatabase::TDS_71;
     else if (version == "7.2") tdsVersion = wxTdsDatabase::TDS_72;
     else if (version == "7.3") tdsVersion = wxTdsDatabase::TDS_73;
+    else if (version == "7.4") tdsVersion = wxTdsDatabase::TDS_74;
     else if (version == "8.0") tdsVersion = wxTdsDatabase::TDS_80;
 
     const std::unique_ptr<wxDatabase> connection = std::make_unique<wxTdsDatabase>(
         freetds, host, databaseName, user, password, tdsVersion);
-    RunDatabaseTest(connection, "(Free)TDS");
+    RunDatabaseTest(connection, "TDS");
 }
 #endif
 
 #if wxUSE_DATABASE_MYSQL
 void wxDatabaseApp::TestMySQL()
 {
-    const std::unique_ptr<wxFileConfig> config = LoadSampleConfig();
-
+    const auto config = LoadSampleConfig();
     wxString host, databaseName, user, password;
     config->Read("/MySQL/server", &host);
     config->Read("/MySQL/database", &databaseName);
@@ -327,8 +311,7 @@ void wxDatabaseApp::TestMySQL()
 #if wxUSE_DATABASE_POSTGRESQL
 void wxDatabaseApp::TestPostgreSQL()
 {
-    const std::unique_ptr<wxFileConfig> config = LoadSampleConfig();
-
+    const auto config = LoadSampleConfig();
     wxString host, databaseName, user, password;
     int port;
     config->Read("/PostgreSQL/server", &host);
@@ -344,64 +327,17 @@ void wxDatabaseApp::TestPostgreSQL()
 #endif
 
 #if wxUSE_DATABASE_ORACLE
-bool wxDatabaseApp::TestOracle(bool interactive)
+void wxDatabaseApp::TestOracle()
 {
+    const auto config = LoadSampleConfig();
     wxString path, service, user, password;
-    if (interactive)
-    {
-        const auto config = LoadSampleConfig();
-        config->Read("/Oracle/library_path", &path);
-        config->Read("/Oracle/database", &service);
-        config->Read("/Oracle/user", &user);
-        config->Read("/Oracle/password", &password);
-    }
-    else
-    {
-        wxGetEnv("WXDATABASE_ORACLE_CLIENT", &path);
-        wxGetEnv("WXDATABASE_ORACLE_SERVICE", &service);
-        wxGetEnv("WXDATABASE_ORACLE_USER", &user);
-        wxGetEnv("WXDATABASE_ORACLE_PASSWORD", &password);
-    }
-    if (service.empty())
-    {
-        // An unused local port exercises client loading without a real account.
-        wxFileConfig config("oracle-test", "", "", "", 0);
-        config.Write("/Oracle/database", "//127.0.0.1:1/unavailable");
-        config.Write("/Oracle/user", "test");
-        config.Write("/Oracle/password", "test");
-        config.Write("/Oracle/library_path", path);
-        wxString error;
-        delete wxDatabase::GetDatabase(config, &error);
-        if (error.Contains("ORA-12541"))
-        {
-            wxPuts("Oracle: Instant Client loaded. No service configured, SQL checks skipped.");
-            return true;
-        }
-        wxPuts(error);
-        return false;
-    }
+    config->Read("/Oracle/library_path", &path);
+    config->Read("/Oracle/database", &service);
+    config->Read("/Oracle/user", &user);
+    config->Read("/Oracle/password", &password);
 
-    wxOracleDatabase db;
-    if (!db.Open(service, user, password, path)) return false;
-    db.BeginTransaction();
-    auto* stmt = db.PrepareStatement("SELECT ? AS id, ? AS label, '?' AS literal, "
-                                     "CAST(? AS VARCHAR2(10)) AS nullable FROM dual");
-    if (!stmt || stmt->GetParameterCount() != 3) return false;
-    for (int i = 1; i <= 2; ++i)
-    {
-        stmt->SetParamInt(1, i);
-        stmt->SetParamString(2, wxString::FromUTF8("Montréal"));
-        stmt->SetParamNull(3);
-        auto* rows = stmt->RunQueryWithResults();
-        if (!rows || rows->GetMetaData()->GetColumnCount() != 4 || !rows->Next()
-            || rows->GetResultInt("id") != i || rows->GetResultString(2) != wxString::FromUTF8("Montréal")
-            || rows->GetResultString(3) != "?" || !rows->IsFieldNull(4) || rows->Next())
-            return false;
-        stmt->CloseResultSet(rows);
-    }
-    db.CloseStatement(stmt);
-    db.RollBack();
-    if (db.GetSingleResultInt("SELECT 42 FROM dual", 1) != 42) return false;
-    return db.Close() && !db.IsOpen();
+    const std::unique_ptr<wxDatabase> database = std::make_unique<wxOracleDatabase>();
+    reinterpret_cast<wxOracleDatabase*>(database.get())->Open(service, user, password, path);
+    RunDatabaseTest(database, "Oracle");
 }
 #endif
