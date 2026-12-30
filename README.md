@@ -1,23 +1,101 @@
-## About the Library 
-wxDatabase is built on the excellent work of Joseph Blough called DatabaseLayer.  You can read its story on [history file](HISTORY.md).
+# wxDatabase
 
- The wxDatabase classes provide a database independent interface similar to JDBC (but only VERY basic functionality). So far, the only database backends supported are SQLite3, MySQL, PostgreSQL, Oracle Instant Client, ODBC, and TDS. Other Backends may be supported but they are not tested. We welcome you to help us testing them.
- 
- Of course the no brainer part: Have a database server running ;) 
- 
- Although the C++ interface can be common between database, it should be noted that the SQL understood by the different database backends may vary.
+wxDatabase is a shared C++ library for wxWidgets applications, based on
+Joseph Blough's [DatabaseLayer](HISTORY.md). Use `wxDatabase` to open a
+connection and run queries, `wxPreparedStatement` to bind parameters, and
+`wxDatabaseResultSet` to read rows. The API is common across backends,
+but SQL syntax and transaction behavior depend on the database.
 
-The main interfaces of the component are:
+## Supported backends
 
- - wxDatabase
- - wxPreparedStatement 
- - wxDatabaseResultSet
+CMake enables only ODBC by default. Combine options on the command line
+to build multiple backends, or pass `-DENABLE_ODBC=OFF` to omit ODBC.
 
-**Prerequites**:
-wxDatabase is a library that add database support to wxWidgets. So you will need wxWidgets build. wxDatabases works with any wx29 series but you will save yourself a lot of pain by using 3.x instead as we test against that version.
+| Backend | CMake option | Dependencies for a standard build |
+| --- | --- | --- |
+| ODBC | `ENABLE_ODBC` | Windows SDK or a driver manager such as unixODBC. Install the database-specific ODBC driver separately. |
+| SQLite 3 | `ENABLE_SQLITE` | Bundled SQLite sources. No database server required. |
+| MySQL / MariaDB | `ENABLE_MYSQL` | MySQL client development files or MariaDB Connector/C |
+| PostgreSQL | `ENABLE_PGS` | libpq headers and client library |
+| SQL Server via TDS | `ENABLE_TDS` | Bundled FreeTDS on Unix by default, external FreeTDS elsewhere |
+| Oracle Instant Client | `ENABLE_ORACLE` | Embedded ODPI-C and [Instant Client at runtime](#using-oracle-instant-client) |
 
-**BUILDING**
-To build wxDatabase, you need to have the database development files for the database you want to connect (that is headers and library). 
+## Install dependencies
+
+Use a C/C++ toolchain, wxWidgets 3.x and CMake. The project declares
+CMake 3.10 as its minimum. Use 3.15 or newer for the commands below,
+including `cmake --install`. The optional sample requires C++14.
+
+On Ubuntu 24.04, install the tools and dependencies for the default build.
+
+```sh
+sudo apt update
+sudo apt install build-essential cmake libwxgtk3.2-dev unixodbc-dev
+# Optional MySQL and PostgreSQL clients
+sudo apt install default-libmysqlclient-dev libpq-dev
+```
+
+On macOS, install the Xcode Command Line Tools and use Homebrew.
+
+```sh
+brew install cmake wxwidgets unixodbc
+# Optional MySQL and PostgreSQL clients
+brew install mysql-client libpq
+```
+
+For SQLite alone, skip unixODBC. On Windows, see the
+[vcpkg instructions](#optional-vcpkg-build-on-windows).
+
+For bundled FreeTDS on Unix, run `git submodule update --init --recursive vendors/freetds`
+from the repository root. Install Autoconf, Automake, Libtool and Make
+(`sudo apt install autoconf automake libtool make` or
+`brew install autoconf automake libtool make`). To use an external build,
+pass `-DBUILD_BUNDLED_FREETDS=OFF -DFreeTDS_ROOT=/path/to/prefix`.
+The TDS backend needs internal headers such as `freetds/tds.h` as well as
+the DB-Library client.
+
+## Build and install
+
+From the repository root, build the default ODBC library and optionally
+install it under a local prefix.
+
+```sh
+cmake -S . -B build/odbc -DCMAKE_BUILD_TYPE=Release
+cmake --build build/odbc --parallel
+cmake --install build/odbc --prefix "$PWD/build/stage-odbc"
+```
+
+The standard installation puts headers in `include/`, the library in
+`lib/` and the optional sample in `samples/` under the prefix.
+
+## Run the console sample
+
+[wxDatabaseApp](samples/wxDatabaseApp.cpp) lists the backends compiled
+into the library. Set `BUILD_SAMPLE=ON` to build it. CMake requires a local
+[configuration file](samples/wxDatabaseApp.conf.prototype) before configuration.
+
+**Use a disposable database.** The SQLite test deletes the configured file
+before opening it. The prototype uses `wxDatabase.db` beside the executable.
+All backend tests, including Oracle, attempt to drop any existing
+`wxDatabaseAppTest` table, create it, insert and display five rows, then
+drop the table again.
+
+For a server-free test on Linux or macOS, use the prototype's SQLite settings.
+If you already have a local configuration, check its `[SQLite]` filename first.
+
+```sh
+test -f samples/wxDatabaseApp.conf || cp samples/wxDatabaseApp.conf.prototype samples/wxDatabaseApp.conf
+cmake -S . -B build/sqlite -DENABLE_ODBC=OFF -DENABLE_SQLITE=ON -DBUILD_SAMPLE=ON
+cmake --build build/sqlite --parallel
+./build/sqlite/bin/wxDatabaseApp
+```
+
+Enter the number beside SQLite, then enter `0` to exit after
+`SQLite: test complete.` For another backend, edit its section in
+`samples/wxDatabaseApp.conf`, enable its CMake option and rebuild.
+The application reads `wxDatabaseApp.conf` beside the executable.
+Keep credentials local. Installation omits this file, so copy it beside
+the installed executable before running it.
 
 ## Optional vcpkg build on Windows
 
@@ -72,7 +150,7 @@ For an offline build, pass `-DODPIC_SOURCE_DIR=/path/to/odpi` pointing to
 the source tree containing `embed/dpi.c` and `include/dpi.h`.
 
 ```sh
-cmake -S . -B build-oracle -DENABLE_ORACLE=ON -DENABLE_ODBC=OFF -DBUILD_SAMPLE=ON
+cmake -S . -B build-oracle -DENABLE_ORACLE=ON -DENABLE_ODBC=OFF
 cmake --build build-oracle
 ```
 
@@ -100,79 +178,10 @@ with their final semicolon to `RunQuery(block, false)` to disable splitting.
 Writes commit automatically outside `BeginTransaction()` through `Commit()`
 or `RollBack()`. Oracle DDL can implicitly commit an open transaction.
 
-Copy `samples/wxDatabaseApp.conf.prototype` to `samples/wxDatabaseApp.conf`
-before configuring the sample if the file is missing. Select Oracle Instant
-Client in the menu to use its [Oracle] settings. Leave database empty for
-the client-only check. The Oracle test never creates or drops tables.
+## Building documentation
 
-For automated runs, `wxDatabaseApp --oracle-test` uses environment variables
-and ignores the sample configuration. Run `ctest --test-dir build-oracle -R oracle --output-on-failure` with
-`WXDATABASE_ORACLE_CLIENT` set to the client directory if needed. By default
-the test expects ORA-12541 on localhost port 1. Set `WXDATABASE_ORACLE_SERVICE`,
-`WXDATABASE_ORACLE_USER` and `WXDATABASE_ORACLE_PASSWORD` to run read-only
-queries against DUAL instead.
-
-## USING ODBC 
-To succesfully compile with ODBC you need header and libs for your ODBC driver installed. Here are some places to download the files necessary for ODBC
-
-## USING TDS
-To succesfully compile with TDS you need header and libs for FreeTDS driver installed. wxDatabase has been tested with freetds-1.00.24. Download the files from http://www.freetds.org/ and use CMake to build them.
-
-**WINDOWS**
-- [PostGreSQL](http://www.postgresql.org/ftp/odbc/versions/msi/) 
-- [MySQL](http://dev.mysql.com/downloads/connector/odbc/)
-- [Free TDS](http://www.freetds.org/)
-- [MariaDB](https://downloads.mariadb.org/connector-odbc/)
-- [SQLite3](http://www.ch-werner.de/sqliteodbc/)
-
-**LINUX**
-
-Since Linux have so many distros, I will use Ubuntu (on which I do my development works) as example. It should not be too hard to make your favorite distro work.
-
-First install the ODBC Manager. The Library is tested again [UnixODBC](http://www.unixodbc.org/) but any other manager should work fine. To install UnixODBC in Ubuntu run `sudo apt-get install unixodbc-dev` 
-
-Then install the driver of your choice
-- PostGreSQL `sudo apt-get install odbc-postgresql`
-- MySQL/MariaDB `sudo apt-get install libmyodbc`
-- SQLite3 `sudo apt-get install libsqliteodbc `
-- FreeTDS `sudo apt-get install freetds` 
-
-## NATIVE LIBRARIES
-### WINDOWS
-
-In Windows, you just need to get development libraries and headers to compile wxDatabase. Here are places you can download the development files:
- 1. [MYSQL](https://dev.mysql.com/downloads/connector/c/)
- 2. [PostGreSQL](http://www.enterprisedb.com/products-services-training/pgdownload#windows)
- 3. [Free TDS](http://www.freetds.org/)
- 4. [MariaDB](https://downloads.mariadb.org/connector-c/)
-
-### LINUX
-- PostGreSQL `sudo apt-get install postgresql-server-dev-9.4`
-- MySQL/MariaDB `sudo apt-get install libmysqlclient-dev` (check [MySQL](http://dev.mysql.com/downloads/repo/apt/) and [MariaDB](https://downloads.mariadb.org/mariadb/repositories/#mirror=webafrica&distro=Ubuntu) articles on how to setup repositories)
-- SQLite3 `sudo apt-get install libsqlite3-dev `
-- FreeTDS `sudo apt-get install freetds-dev` 
- 
-**A NOTE ON SQLite3**
-
-SQLite3 comes with wxDatabase distribution. This is the recommended way of bundling the library. However you can use installed SQLite3 library and it should work just fine. However its currently untested and would like to hear from those using the alternative.
-
-## BUILDING
-1. Install your compiler tool-set (Library is tested against GCC/MinGW. So reports on other compilers are welcome). Make sure your tool-set bin paths are added to system path.
-2. Install CMake and make sure its added to system path
-3. Change CMakeList.txt to enable/disable libraries as you want
-4. Compile wxWidgets and add the WXWIN environment variable pointing to root folder of wxWidgets to your System environment variables
-5. CD to wxDatabase/build on your terminal/CMD window
-6. Run CMake command to generate your Makefiles (e.g.`cmake Verbose=1 -G "MinGW Makefiles" ..`). 
-7. Run compiler (e.g. `mingw32-make`). If the build finishes successfully the library and samples should be in build directory
-8. Run (Optional) install command (e.g. `mingw32-make install`) to install the headers and library to prefix.
-
-## EXAMPLES
-See the [samples](samples/) folder for demonstration on how to use wxDatabase library.
-
-## Building Documentation
-wxDatabase documentation is built with [Doxygen](http://doxygen.org). Download the latest version and follow the procedure in the next paragraph to build API documentation. You can view documentation on line at [mtangoo.github.io](http://mtangoo.github.io).
-
-To build documentation, change your directory to docs subdirectory. Then Issue `doxygen DoxyFile` command fro terminal/CMD. if successful, it will generate the "html" subdirectory that contains html files for documentation.
+Run `cd docs && doxygen Doxyfile` from the repository root with
+[Doxygen](https://www.doxygen.nl/) installed.
 
 ## The wxDatabase Team
 wxDatabase is community driven and have a number of contributors. The following list includes only collaborators. Once we have a list of contributors, we will have special file for acknowledging them.
