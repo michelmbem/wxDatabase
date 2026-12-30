@@ -7,10 +7,13 @@ TdsContextToDatabaseLayerMap wxTdsDatabase::m_ContextLookupMap;
 //AML start
 static int tsql_handle_common(const TDSCONTEXT * pContext, TDSSOCKET * WXUNUSED(pTdsSocket), TDSMESSAGE * pMessage, bool error)
 {
-	if (pMessage->msgno != 5701 && pMessage->msgno != 5703 && pMessage->msgno != 20018)
+	if (pMessage != NULL && pMessage->msgno != 5701 && pMessage->msgno != 5703)
 	{
 		char message[1024];
-		sprintf(message, "%s %d, Level %d, State %d, Server %s, Line %d\n%s", error ? "Err" : "Msg", pMessage->msgno, pMessage->severity, pMessage->state, pMessage->server, pMessage->line_number, pMessage->message);
+		snprintf(message, sizeof(message), "%s %d, Level %d, State %d, Server %s, Line %d\n%s",
+			error ? "Err" : "Msg", pMessage->msgno, pMessage->severity, pMessage->state,
+			pMessage->server ? pMessage->server : "", pMessage->line_number,
+			pMessage->message ? pMessage->message : "");
 		wxTdsDatabase* pLayer = wxTdsDatabase::LookupTdsLayer(pContext);
 		if (pLayer == NULL)
 		{

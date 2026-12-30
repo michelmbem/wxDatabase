@@ -31,6 +31,21 @@ option (ENABLE_TDS "Enable MSSQL Access with TDS Database" OFF)
 option (BUILD_BUNDLED_FREETDS "Build the vendored FreeTDS dependency" ON)
 option (ENABLE_ODBC "Enable ODBC Access" ON) 
 option (BUILD_SAMPLE "Build Sample Application" OFF)
+
+if(MSVC)
+    add_compile_options(/wd4005 /wd4189 /wd4996)
+elseif(CMAKE_C_COMPILER_ID MATCHES "Clang|AppleClang" OR
+       CMAKE_CXX_COMPILER_ID MATCHES "Clang|AppleClang")
+    add_compile_options(
+        -Wno-macro-redefined
+        -Wno-parentheses-equality
+        -Wno-deprecated-declarations
+        -Wno-unused-but-set-variable
+    )
+elseif(CMAKE_C_COMPILER_ID STREQUAL "GNU" OR CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+    add_compile_options(-Wno-deprecated-declarations -Wno-unused-but-set-variable)
+endif()
+
 #Build type
 #set(CMAKE_BUILD_TYPE Debug)
 
@@ -193,6 +208,16 @@ if (ENABLE_TDS)
             message(FATAL_ERROR "A make executable is required to build vendored FreeTDS")
         endif()
 
+        set(FREETDS_CONFIGURE_ENV)
+        if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang|AppleClang")
+            set(FREETDS_CFLAGS "$ENV{CFLAGS}")
+            if(FREETDS_CFLAGS)
+                string(APPEND FREETDS_CFLAGS " ")
+            endif()
+            string(APPEND FREETDS_CFLAGS "-Wno-unused-but-set-variable -Wno-macro-redefined")
+            list(APPEND FREETDS_CONFIGURE_ENV "CFLAGS=${FREETDS_CFLAGS}")
+        endif()
+
         set(FREETDS_BOOTSTRAP_DIR "${FREETDS_BINARY_DIR}/source")
         ExternalProject_Add(freetds_vendor
             SOURCE_DIR "${FREETDS_SOURCE_DIR}"
@@ -203,6 +228,7 @@ if (ENABLE_TDS)
             COMMAND ${CMAKE_COMMAND} -E chdir "${FREETDS_BOOTSTRAP_DIR}"
                 "${FREETDS_AUTORECONF_EXECUTABLE}" --install --force
             COMMAND
+                ${CMAKE_COMMAND} -E env ${FREETDS_CONFIGURE_ENV}
                 "${FREETDS_BOOTSTRAP_DIR}/configure"
                 "--srcdir=${FREETDS_BOOTSTRAP_DIR}"
                 "--prefix=${FREETDS_BINARY_DIR}/install"
@@ -284,7 +310,6 @@ if(BUILD_SAMPLE) #build Samples
     endif()
     file(MAKE_DIRECTORY ${EXECUTABLE_OUTPUT_PATH})
     configure_file(${SAMPLE_CONF_SOURCE} ${SAMPLE_CONF_TARGET} COPYONLY)
-    link_directories(${CMAKE_CURRENT_SOURCE_DIR}/build)
 	add_executable(wxDatabaseApp ${CMAKE_CURRENT_SOURCE_DIR}/samples/wxDatabaseApp.cpp)
 	target_compile_features(wxDatabaseApp PRIVATE cxx_std_11)
 	target_link_libraries(wxDatabaseApp ${LIB_OUTPUT_NAME} ${wxWidgets_LIBRARIES}) 

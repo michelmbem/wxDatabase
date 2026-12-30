@@ -155,7 +155,10 @@ int wxDatabaseApp::OnRun()
         }
         catch (wxDatabaseException& e)
         {
-            wxPuts(wxString::Format("Error (%d): %s", e.GetErrorCode(), e.GetErrorMessage().c_str()));
+            const wxString errorMessage = e.GetErrorMessage().IsEmpty()
+                ? "The backend did not provide an error message."
+                : e.GetErrorMessage();
+            wxPuts(wxString::Format("Error (%d): %s", e.GetErrorCode(), errorMessage.c_str()));
         }
     }
 }
@@ -168,23 +171,45 @@ void wxDatabaseApp::RunDatabaseTest(std::unique_ptr<wxDatabase>& database, const
         return;
     }
 
-    database->RunQuery("DROP TABLE IF EXISTS wxDatabaseAppTest;");
-    database->RunQuery("CREATE TABLE wxDatabaseAppTest (ID INTEGER PRIMARY KEY, Name VARCHAR(50) NOT NULL);");
-    database->RunQuery("INSERT INTO wxDatabaseAppTest (ID, Name) VALUES (1, 'wxDatabase');");
-    database->RunQuery("INSERT INTO wxDatabaseAppTest (ID, Name) VALUES (2, 'backend test');");
+    const bool isTds = backendName == "TDS / FreeTDS";
+    const wxString dropTestTableIfPresent = isTds
+        ? "IF OBJECT_ID('wxDatabaseAppTest', 'U') IS NOT NULL DROP TABLE wxDatabaseAppTest;"
+        : "DROP TABLE IF EXISTS wxDatabaseAppTest;";
+    const wxString dropTestTable = isTds
+        ? "DROP TABLE wxDatabaseAppTest;"
+        : dropTestTableIfPresent;
 
+    wxPuts(backendName + ": removing previous test table...");
+    database->RunQuery(dropTestTableIfPresent);
+    wxPuts(backendName + ": creating test table...");
+    database->RunQuery("CREATE TABLE wxDatabaseAppTest (ID INTEGER PRIMARY KEY, Name VARCHAR(50) NOT NULL);");
+    wxPuts(backendName + ": inserting test rows...");
+    const int firstInsertCount = database->RunQuery("INSERT INTO wxDatabaseAppTest (ID, Name) VALUES (1, 'wxDatabase');");
+    const int secondInsertCount = database->RunQuery("INSERT INTO wxDatabaseAppTest (ID, Name) VALUES (2, 'backend test');");
+    wxPuts(wxString::Format("%s: insert affected-row counts: %d, %d",
+        backendName.c_str(), firstInsertCount, secondInsertCount));
+
+    wxPuts(backendName + ": reading test rows...");
     wxDatabaseResultSet* results = database->RunQueryWithResults(
         "SELECT ID, Name FROM wxDatabaseAppTest ORDER BY ID;");
+    int rowsRead = 0;
     if (results)
     {
         while (results->Next())
         {
+            ++rowsRead;
             wxPuts(wxString::Format("ID: %d  Name: %s",
                 results->GetResultInt("ID"), results->GetResultString("Name").c_str()));
         }
         database->CloseResultSet(results);
     }
+    if (rowsRead == 0)
+        wxPuts(backendName + ": SELECT returned no rows.");
 
+    wxPuts(backendName + ": removing test table...");
+    database->RunQuery(dropTestTable);
+    wxPuts(backendName + ": test table removed.");
+    wxPuts(backendName + ": closing connection...");
     database->Close();
     wxPuts(backendName + ": test complete.");
 }
@@ -284,8 +309,8 @@ void wxDatabaseApp::TestTDS()
     else if (version == "7.2") tdsVersion = wxTdsDatabase::TDS_72;
     else if (version == "7.3") tdsVersion = wxTdsDatabase::TDS_73;
     else if (version == "8.0") tdsVersion = wxTdsDatabase::TDS_80;
-    wxPuts(wxString::Format("TDS: server=%s database=%s user=%s password=%s version=%s",
-        host.c_str(), databaseName.c_str(), user.c_str(), password.c_str(), version.c_str()));
+    wxPuts(wxString::Format("TDS: server=%s database=%s user=%s password=*** version=%s",
+        host.c_str(), databaseName.c_str(), user.c_str(), version.c_str()));
     std::unique_ptr<wxDatabase> connection(
         new wxTdsDatabase(freetds, host, databaseName, user, password, tdsVersion));
     RunDatabaseTest(connection, "TDS / FreeTDS");
