@@ -27,14 +27,25 @@ set (wxDATABASE_VERSION_MINOR 0)
 option (ENABLE_MYSQL "Enable MariaDB and MYSQL Database" OFF) 
 option (ENABLE_SQLITE "Enable SQLite3 Database" OFF) 
 option (ENABLE_PGS "Enable PostGreSQL Database" OFF) 
-option (ENABLE_TDS "Enable MSSQL Access with TDS Database" ON) 
+option (ENABLE_TDS "Enable MSSQL Access with TDS Database" OFF)
+option (BUILD_BUNDLED_FREETDS "Build the vendored FreeTDS dependency" ON)
 option (ENABLE_ODBC "Enable ODBC Access" ON) 
-option (BUILD_SAMPLE "Build Sample Application" ON) 
+option (BUILD_SAMPLE "Build Sample Application" OFF)
 #Build type
 #set(CMAKE_BUILD_TYPE Debug)
 
 #Set Directories
 set(CMAKE_MODULE_PATH ${CMAKE_MODULE_PATH} "${CMAKE_CURRENT_SOURCE_DIR}/cmake/Modules/")
+# Homebrew installs client SDKs under opt prefixes which the legacy find
+# modules do not search by themselves.
+if(APPLE)
+    list(PREPEND CMAKE_PREFIX_PATH
+        /opt/homebrew/opt/mysql-client
+        /opt/homebrew/opt/libpq
+        /usr/local/opt/mysql-client
+        /usr/local/opt/libpq
+    )
+endif()
 #Core include directories 
 INCLUDE_DIRECTORIES(${CMAKE_CURRENT_SOURCE_DIR}/include)
 
@@ -68,6 +79,7 @@ if (ENABLE_MYSQL)
         #add MySQL include. libs are seemed to dealt with in find_package
         include_directories(${MYSQL_INCLUDE_DIR})         
 		list(APPEND LINKER_DIRS  ${MYSQL_LIB_DIR}) 
+        list(APPEND MYSQL_CLIENT_LIBS ${MYSQL_LIBRARIES})
         
         #add wxDatabase MySQL Include and sources for compiling
         INCLUDE_DIRECTORIES(${CMAKE_CURRENT_SOURCE_DIR}/include/database/mysql)
@@ -82,6 +94,7 @@ if (ENABLE_MYSQL)
         if(MARIADB_FOUND)
             include_directories(${MARIADB_INCLUDE_DIR})         
             list(APPEND LINKER_DIRS  ${MARIADB_LIBRARY_DIR}) 
+            list(APPEND MYSQL_CLIENT_LIBS mariadb)
             
             #add wxDatabase MySQL Include and sources for compiling
             INCLUDE_DIRECTORIES(${CMAKE_CURRENT_SOURCE_DIR}/include/database/mysql)
@@ -115,37 +128,20 @@ endif (ENABLE_ODBC)
 
 #Support for SQLite3?
 if (ENABLE_SQLITE)
-    if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/vendors/sqlite3/sqlite3.h)
-        INCLUDE_DIRECTORIES(${CMAKE_CURRENT_SOURCE_DIR}/vendors/sqlite3/)
-        #append to main SRC 
+    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/vendors/sqlite3/sqlite3.h")
+        include_directories("${CMAKE_CURRENT_SOURCE_DIR}/vendors/sqlite3")
         list(APPEND SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/vendors/sqlite3/sqlite3.c")
-        message("Custom SQLite3 Found" )
-        
-        #append to main SRC
-        file(GLOB CORE_SQLITE_SRC "src/database/sqlite3/*.cpp")
-        list(APPEND SOURCES ${CORE_SQLITE_SRC})  	
-        #Tell CMake to Pass this variable_requires
-        add_definitions(-DwxUSE_DATABASE_SQLITE=1)
-
-        
-    else() 
-    
+        message(STATUS "Using bundled SQLite amalgamation")
+    else()
         find_package(SQLite3 REQUIRED)
-        if(SQLITE3_FOUND)
-            #add SQLite3 include and libs
-            include_directories(${SQLITE3_INCLUDE_DIRS})   
-            
-            #add wxDatabase SQLite3 Include and sources for compiling
-            INCLUDE_DIRECTORIES(${CMAKE_CURRENT_SOURCE_DIR}/include/database/sqlite3)
-            
-            #append to main SRC
-            file(GLOB CORE_SQLITE_SRC "src/database/sqlite3/*.cpp")
-            list(APPEND SOURCES ${CORE_SQLITE_SRC})  	
-            #Tell CMake to Pass this variable_requires
-            add_definitions(-DwxUSE_DATABASE_SQLITE=1)
-        endif(SQLITE3_FOUND)
-        
-    endif()        
+        include_directories(${SQLite3_INCLUDE_DIRS})
+        list(APPEND SQLITE3_LIBRARIES ${SQLite3_LIBRARIES})
+    endif()
+
+    include_directories(${CMAKE_CURRENT_SOURCE_DIR}/include/database/sqlite3)
+    file(GLOB CORE_SQLITE_SRC "src/database/sqlite3/*.cpp")
+    list(APPEND SOURCES ${CORE_SQLITE_SRC})
+    add_definitions(-DwxUSE_DATABASE_SQLITE=1)
 endif (ENABLE_SQLITE) 
 
 #Support for PostgreSQL?
@@ -173,13 +169,74 @@ endif (ENABLE_PGS)
 
 #Support for FreeTDS?
 if (ENABLE_TDS)
-    find_package(FreeTDS REQUIRED)
-    if(FreeTDS_FOUND)
+    if(BUILD_BUNDLED_FREETDS)
+        include(ExternalProject)
+
+        set(FREETDS_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/vendors/freetds")
+        set(FREETDS_BINARY_DIR "${CMAKE_CURRENT_BINARY_DIR}/.deps/freetds")
+        if(NOT EXISTS "${FREETDS_SOURCE_DIR}/configure.ac")
+            message(FATAL_ERROR "Vendored FreeTDS sources were not found in ${FREETDS_SOURCE_DIR}")
+        endif()
+
+        find_program(FREETDS_AUTORECONF_EXECUTABLE NAMES autoreconf)
+        find_program(FREETDS_AUTOMAKE_EXECUTABLE NAMES automake)
+        if(NOT FREETDS_AUTORECONF_EXECUTABLE OR NOT FREETDS_AUTOMAKE_EXECUTABLE)
+            message(FATAL_ERROR "Building the FreeTDS Git submodule requires Autoconf and Automake (autoreconf and automake). Install them, then reconfigure.")
+        endif()
+
+        find_package(OpenSSL REQUIRED)
+        find_package(Threads REQUIRED)
+        find_program(FREETDS_MAKE_EXECUTABLE NAMES gmake make)
+        if(NOT FREETDS_MAKE_EXECUTABLE)
+            message(FATAL_ERROR "A make executable is required to build vendored FreeTDS")
+        endif()
+
+        set(FREETDS_BOOTSTRAP_DIR "${FREETDS_BINARY_DIR}/source")
+        ExternalProject_Add(freetds_vendor
+            SOURCE_DIR "${FREETDS_SOURCE_DIR}"
+            BINARY_DIR "${FREETDS_BINARY_DIR}"
+            CONFIGURE_COMMAND
+                ${CMAKE_COMMAND} -E copy_directory "${FREETDS_SOURCE_DIR}" "${FREETDS_BOOTSTRAP_DIR}"
+            COMMAND ${CMAKE_COMMAND} -E rm -f "${FREETDS_BOOTSTRAP_DIR}/.git"
+            COMMAND ${CMAKE_COMMAND} -E chdir "${FREETDS_BOOTSTRAP_DIR}"
+                "${FREETDS_AUTORECONF_EXECUTABLE}" --install --force
+            COMMAND
+                "${FREETDS_BOOTSTRAP_DIR}/configure"
+                "--srcdir=${FREETDS_BOOTSTRAP_DIR}"
+                "--prefix=${FREETDS_BINARY_DIR}/install"
+                --disable-odbc --enable-static --disable-shared --with-openssl
+            BUILD_COMMAND
+                ${FREETDS_MAKE_EXECUTABLE} -C <BINARY_DIR>/include/freetds sysconfdir.h encodings.h
+            COMMAND ${FREETDS_MAKE_EXECUTABLE} -C <BINARY_DIR>/src/tds tds_willconvert.h num_limits.h tds_types.h ucs2_upper.h
+            COMMAND ${FREETDS_MAKE_EXECUTABLE} -C <BINARY_DIR>/src/tds libtds.la
+            COMMAND ${FREETDS_MAKE_EXECUTABLE} -C <BINARY_DIR>/src/utils libtdsutils.la
+            COMMAND ${FREETDS_MAKE_EXECUTABLE} -C <BINARY_DIR>/src/replacements iconv_charsets.h
+            COMMAND ${FREETDS_MAKE_EXECUTABLE} -C <BINARY_DIR>/src/replacements libreplacements.la
+            COMMAND ${FREETDS_MAKE_EXECUTABLE} -C <BINARY_DIR>/src/dblib libsybdb.la
+            INSTALL_COMMAND ""
+            BUILD_BYPRODUCTS "${FREETDS_BINARY_DIR}/src/dblib/.libs/libsybdb.a"
+        )
+
+        set(FreeTDS_INCLUDE_DIRS
+            "${FREETDS_SOURCE_DIR}/include"
+            "${FREETDS_BINARY_DIR}/include"
+            "${FREETDS_BINARY_DIR}/src/tds"
+        )
+        set(FreeTDS_LIBRARIES
+            "${FREETDS_BINARY_DIR}/src/dblib/.libs/libsybdb.a"
+            OpenSSL::SSL OpenSSL::Crypto Threads::Threads
+        )
+        set(FREETDS_BUILD_TARGET freetds_vendor)
+    else()
+        find_package(FreeTDS REQUIRED)
         if(FreeTDS_HAS_OPENSSL)
             find_package(OpenSSL REQUIRED)
             find_package(Threads REQUIRED)
             list(APPEND FreeTDS_LIBRARIES OpenSSL::SSL OpenSSL::Crypto Threads::Threads)
         endif()
+    endif()
+
+    if(FreeTDS_INCLUDE_DIRS)
 
         # Add the directories containing the public and internal FreeTDS headers.
         include_directories(${FreeTDS_INCLUDE_DIRS})
@@ -193,7 +250,7 @@ if (ENABLE_TDS)
 
         #Tell CMake to Pass this variable_requires
         add_definitions(-DwxUSE_DATABASE_TDS=1)
-    endif(FreeTDS_FOUND) 	
+    endif()
 endif (ENABLE_TDS)  
 
 #Compile library
@@ -201,7 +258,9 @@ LINK_DIRECTORIES(${LINKER_DIRS})
 add_library(${LIB_OUTPUT_NAME} SHARED ${SOURCES}) 
 target_link_libraries(${LIB_OUTPUT_NAME} ${wxWidgets_LIBRARIES} ${MYSQL_CLIENT_LIBS} ${PostgreSQL_LIBRARIES} ${SQLITE3_LIBRARIES} ${ODBC_LIBRARIES} ${FreeTDS_LIBRARIES}) 
 target_compile_definitions(${LIB_OUTPUT_NAME} PRIVATE WXMAKINGDLL_DATABASE=1 WXMAKINGDLL_MLBASE=1)
-
+if(FREETDS_BUILD_TARGET)
+    add_dependencies(${LIB_OUTPUT_NAME} ${FREETDS_BUILD_TARGET})
+endif()
 if(BUILD_SAMPLE) #build Samples
 	set(SAMPLE_CONF_FILENAME wxDatabaseApp.conf)
 	set(SAMPLE_CONF_SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/samples/${SAMPLE_CONF_FILENAME})
