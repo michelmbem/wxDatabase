@@ -29,6 +29,7 @@ option (ENABLE_SQLITE "Enable SQLite3 Database" OFF)
 option (ENABLE_PGS "Enable PostGreSQL Database" OFF) 
 option (ENABLE_TDS "Enable MSSQL Access with TDS Database" OFF)
 option (BUILD_BUNDLED_FREETDS "Build the vendored FreeTDS dependency" ON)
+option(ENABLE_ORACLE "Enable Oracle Instant Client via ODPI-C" OFF)
 option (ENABLE_ODBC "Enable ODBC Access" ON) 
 option (BUILD_SAMPLE "Build Sample Application" OFF)
 
@@ -294,6 +295,27 @@ if(ENABLE_MYSQL AND MYSQL_FOUND AND MYSQL_LIBRARIES)
     target_compile_definitions(${LIB_OUTPUT_NAME} PRIVATE
         "WXDATABASE_MYSQL_CLIENT_LIBRARY=\"${MYSQL_LIBRARIES}\"")
 endif()
+if(ENABLE_ORACLE)
+    set(ODPIC_SOURCE_DIR "" CACHE PATH "Local ODPI-C source tree (optional)")
+    if(NOT ODPIC_SOURCE_DIR)
+        if(CMAKE_VERSION VERSION_LESS 3.14)
+            message(FATAL_ERROR "Set ODPIC_SOURCE_DIR or use CMake 3.14+")
+        endif()
+        include(FetchContent)
+        FetchContent_Declare(odpic
+            GIT_REPOSITORY https://github.com/oracle/odpi.git
+            GIT_TAG 8c522b965cba883d08907aa0dca3aa02137d2da2) # 5.5.0
+        FetchContent_MakeAvailable(odpic)
+        set(ODPIC_SOURCE_DIR "${odpic_SOURCE_DIR}")
+    endif()
+    target_sources(${LIB_OUTPUT_NAME} PRIVATE
+        "${ODPIC_SOURCE_DIR}/embed/dpi.c"
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/database/oracle/oracle_database.cpp")
+    target_include_directories(${LIB_OUTPUT_NAME} PRIVATE "${ODPIC_SOURCE_DIR}/include")
+    target_compile_definitions(${LIB_OUTPUT_NAME} PUBLIC wxUSE_DATABASE_ORACLE=1)
+    target_compile_features(${LIB_OUTPUT_NAME} PRIVATE cxx_std_11)
+    target_link_libraries(${LIB_OUTPUT_NAME} ${CMAKE_DL_LIBS})
+endif()
 if(ENABLE_PGS AND PostgreSQL_FOUND AND PostgreSQL_LIBRARY)
     target_compile_definitions(${LIB_OUTPUT_NAME} PRIVATE
         "WXDATABASE_POSTGRESQL_CLIENT_LIBRARY=\"${PostgreSQL_LIBRARY}\"")
@@ -315,7 +337,11 @@ if(BUILD_SAMPLE) #build Samples
     file(MAKE_DIRECTORY ${EXECUTABLE_OUTPUT_PATH})
     configure_file(${SAMPLE_CONF_SOURCE} ${SAMPLE_CONF_TARGET} COPYONLY)
 	add_executable(wxDatabaseApp ${CMAKE_CURRENT_SOURCE_DIR}/samples/wxDatabaseApp.cpp)
-	target_compile_features(wxDatabaseApp PRIVATE cxx_std_11)
+	target_compile_features(wxDatabaseApp PRIVATE cxx_std_14)
+    if(ENABLE_ORACLE)
+        enable_testing()
+        add_test(NAME oracle COMMAND wxDatabaseApp --oracle-test)
+    endif()
 	target_link_libraries(wxDatabaseApp ${LIB_OUTPUT_NAME} ${wxWidgets_LIBRARIES}) 
 	if(WIN32)
 		set_target_properties(wxDatabaseApp PROPERTIES LINK_FLAGS_DEBUG "/SUBSYSTEM:CONSOLE /ENTRY:wxDatabaseApp::OnRun")

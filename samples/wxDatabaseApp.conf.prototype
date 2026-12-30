@@ -28,3 +28,11 @@ port=5432
 database=dbname
 user=user
 password=secret
+
+[Oracle]
+; Leave database empty to check Instant Client only.
+; Example database value: //localhost:1521/FREEPDB1
+database=
+user=
+password=
+library_path=

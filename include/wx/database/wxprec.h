@@ -35,6 +35,9 @@
 
 #if defined(WXMAKINGDLL_DATABASE) ||  defined(WXMAKINGLIB_DATABASE)
 
+#if wxUSE_DATABASE_ORACLE
+	#include "wx/database/oracle/oracle_database.h"
+#endif
 #if wxUSE_DATABASE_SQLITE
 	#include <sqlite3.h>
 	#include "wx/database/sqlite3/sqlite_database.h"

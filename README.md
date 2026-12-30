@@ -1,7 +1,7 @@
 ## About the Library 
 wxDatabase is built on the excellent work of Joseph Blough called DatabaseLayer.  You can read its story on [history file](HISTORY.md).
 
- The wxDatabase classes provide a database independent interface similar to JDBC (but only VERY basic functionality). So far, the only database backends supported are SQLite3, MySQL, PostGreSQL, ODBC, and TDS. Other Backends may be supported but they are not tested. We welcome you to help us testing them.
+ The wxDatabase classes provide a database independent interface similar to JDBC (but only VERY basic functionality). So far, the only database backends supported are SQLite3, MySQL, PostgreSQL, Oracle Instant Client, ODBC, and TDS. Other Backends may be supported but they are not tested. We welcome you to help us testing them.
  
  Of course the no brainer part: Have a database server running ;) 
  
@@ -18,6 +18,55 @@ wxDatabase is a library that add database support to wxWidgets. So you will need
 
 **BUILDING**
 To build wxDatabase, you need to have the database development files for the database you want to connect (that is headers and library). 
+
+## Using Oracle Instant Client
+
+Install Oracle Instant Client Basic for the architecture of your application.
+The optional backend embeds Oracle ODPI-C 5.5.0 and loads the client at runtime.
+CMake 3.14+ downloads the pinned ODPI-C sources from GitHub when enabled.
+For an offline build, pass `-DODPIC_SOURCE_DIR=/path/to/odpi` pointing to
+the source tree containing `embed/dpi.c` and `include/dpi.h`.
+
+```sh
+cmake -S . -B build-oracle -DENABLE_ORACLE=ON -DENABLE_ODBC=OFF -DBUILD_SAMPLE=ON
+cmake --build build-oracle
+```
+
+Include `wx/database/oracle/oracle_database.h` and call
+`wxOracleDatabase::Open(service, user, password, clientDirectory)`.
+The optional last argument selects the Instant Client directory on first load.
+The one-argument overload uses external authentication. For
+`wxDatabase::GetDatabase`, use a local configuration group like this one.
+
+```ini
+[Oracle]
+database=//localhost:1521/FREEPDB1
+user=example
+password=replace-locally
+library_path=/absolute/path/to/instantclient
+```
+
+The database value can also be a TNS alias. Omit `library_path` when the
+client is already discoverable. Keep credentials out of version control.
+
+Use one-based positional bindings with `?` or Oracle placeholders such as
+`:1`. Close a result set before executing its statement again. Omit the
+trailing semicolon for prepared SQL and SELECT queries. Pass PL/SQL blocks
+with their final semicolon to `RunQuery(block, false)` to disable splitting.
+Writes commit automatically outside `BeginTransaction()` through `Commit()`
+or `RollBack()`. Oracle DDL can implicitly commit an open transaction.
+
+Copy `samples/wxDatabaseApp.conf.prototype` to `samples/wxDatabaseApp.conf`
+before configuring the sample if the file is missing. Select Oracle Instant
+Client in the menu to use its [Oracle] settings. Leave database empty for
+the client-only check. The Oracle test never creates or drops tables.
+
+For automated runs, `wxDatabaseApp --oracle-test` uses environment variables
+and ignores the sample configuration. Run `ctest --test-dir build-oracle -R oracle --output-on-failure` with
+`WXDATABASE_ORACLE_CLIENT` set to the client directory if needed. By default
+the test expects ORA-12541 on localhost port 1. Set `WXDATABASE_ORACLE_SERVICE`,
+`WXDATABASE_ORACLE_USER` and `WXDATABASE_ORACLE_PASSWORD` to run read-only
+queries against DUAL instead.
 
 ## USING ODBC 
 To succesfully compile with ODBC you need header and libs for your ODBC driver installed. Here are some places to download the files necessary for ODBC
