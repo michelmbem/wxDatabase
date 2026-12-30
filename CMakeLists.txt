@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.1)
+cmake_minimum_required(VERSION 3.10)
 
 if(NOT CMAKE_VERSION VERSION_LESS "3.3")
     # Don't ignore visibility related properties for non-SHARED targets
@@ -167,11 +167,11 @@ if (ENABLE_PGS)
 endif (ENABLE_PGS)  
 
 #Support for FreeTDS?
-if (ENABLE_TDS)   
+if (ENABLE_TDS)
     find_package(FreeTDS REQUIRED)
     if(FreeTDS_FOUND)
-        #add FreeTDS include.  
-        include_directories(${FreeTDS_INCLUDE_DIRS})    
+        # Add the directories containing the public and internal FreeTDS headers.
+        include_directories(${FreeTDS_INCLUDE_DIRS})
         
         #add wxDatabase TDS include and sources for compiling
         include_directories(${CMAKE_CURRENT_SOURCE_DIR}/include/database/tds)
@@ -195,7 +195,7 @@ if(BUILD_SAMPLE) #build Samples
 	set(SAMPLE_CONF_FILENAME wxDatabaseApp.conf)
 	set(SAMPLE_CONF_SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/samples/${SAMPLE_CONF_FILENAME})
 	set(SAMPLE_CONF_TARGET ${CMAKE_CURRENT_BINARY_DIR}/${SAMPLE_CONF_FILENAME})
-	link_directories(${CMAKE_CURRENT_SOURCE_DIR}/build)
+    link_directories(${CMAKE_CURRENT_SOURCE_DIR}/build)
 	add_executable(wxDatabaseApp ${CMAKE_CURRENT_SOURCE_DIR}/samples/wxDatabaseApp.cpp)
 	target_sources(wxDatabaseApp PUBLIC ${SAMPLE_CONF_SOURCE})
 	target_link_libraries(wxDatabaseApp ${LIB_OUTPUT_NAME} ${wxWidgets_LIBRARIES}) 

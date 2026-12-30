@@ -2,3 +2,4 @@
 build/*
 cmake-build-Debug/
 cmake-build-Release/
+.idea/*
