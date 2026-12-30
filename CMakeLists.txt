@@ -274,6 +274,10 @@ if (ENABLE_TDS)
         
         #append to main SRC
         file(GLOB CORE_TDS_SRC "src/database/tds/*.cpp")
+        if(BUILD_BUNDLED_FREETDS AND UNIX)
+            # Match FreeTDS configure flags: pthread condition variables affect TDSSOCKET layout.
+            set_property(SOURCE ${CORE_TDS_SRC} APPEND PROPERTY COMPILE_DEFINITIONS _THREAD_SAFE _REENTRANT)
+        endif()
         list(APPEND SOURCES ${CORE_TDS_SRC})  	
 
         #Tell CMake to Pass this variable_requires

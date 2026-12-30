@@ -152,26 +152,18 @@ void wxTdsPreparedStatement::SetParamString(int nPosition, const wxString& strVa
 	//fprintf(stderr, "Setting param %d to string '%s'\n", nPosition, strValue.c_str());
 	ResetErrorCodes();
 
-	// AML
-	// it will not be possible to set a UNICODE parameter string unless
-	// we set up curcol
-
 	AllocateParameter(nPosition);
 
 	wxCharBuffer valueBuffer = ConvertToUnicodeStream(strValue);
-	int nLength = GetEncodedStreamLength(strValue);
-
-	//const wchar_t* valueBuffer = strValue.wc_str();
-
-	//const char* valueBuffer = strValue.mb_str();
-	//int nLength = strValue.Len();
+	const int nLength = GetEncodedStreamLength(strValue);
 	TDSCOLUMN* curcol = m_pStatement->params->columns[nPosition-1];
-	tds_set_param_type(m_pDatabase->conn, curcol, XSYBNVARCHAR, nLength);
-	curcol->column_size = nLength+1;
+	// Match the VARCHAR placeholder and express both lengths in encoded bytes.
+	tds_set_param_type(m_pDatabase->conn, curcol, XSYBVARCHAR, nLength);
+	curcol->column_size = nLength + 1;
 	curcol->column_cur_size = nLength;
 
 	tds_alloc_param_data(curcol);
-	memcpy(curcol->column_data, valueBuffer, nLength+1);
+	memcpy(curcol->column_data, valueBuffer, nLength + 1);
 }
 
 void wxTdsPreparedStatement::SetParamNull(int nPosition)
