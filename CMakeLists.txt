@@ -36,6 +36,7 @@ option (BUILD_SAMPLE "Build Sample Application" OFF)
 
 #Set Directories
 set(CMAKE_MODULE_PATH ${CMAKE_MODULE_PATH} "${CMAKE_CURRENT_SOURCE_DIR}/cmake/Modules/")
+
 # Homebrew installs client SDKs under opt prefixes which the legacy find
 # modules do not search by themselves.
 if(APPLE)
@@ -46,6 +47,7 @@ if(APPLE)
         /usr/local/opt/libpq
     )
 endif()
+
 #Core include directories 
 INCLUDE_DIRECTORIES(${CMAKE_CURRENT_SOURCE_DIR}/include)
 
@@ -258,15 +260,28 @@ LINK_DIRECTORIES(${LINKER_DIRS})
 add_library(${LIB_OUTPUT_NAME} SHARED ${SOURCES}) 
 target_link_libraries(${LIB_OUTPUT_NAME} ${wxWidgets_LIBRARIES} ${MYSQL_CLIENT_LIBS} ${PostgreSQL_LIBRARIES} ${SQLITE3_LIBRARIES} ${ODBC_LIBRARIES} ${FreeTDS_LIBRARIES}) 
 target_compile_definitions(${LIB_OUTPUT_NAME} PRIVATE WXMAKINGDLL_DATABASE=1 WXMAKINGDLL_MLBASE=1)
+if(ENABLE_MYSQL AND MYSQL_FOUND AND MYSQL_LIBRARIES)
+    target_compile_definitions(${LIB_OUTPUT_NAME} PRIVATE
+        "WXDATABASE_MYSQL_CLIENT_LIBRARY=\"${MYSQL_LIBRARIES}\"")
+endif()
+if(ENABLE_PGS AND PostgreSQL_FOUND AND PostgreSQL_LIBRARY)
+    target_compile_definitions(${LIB_OUTPUT_NAME} PRIVATE
+        "WXDATABASE_POSTGRESQL_CLIENT_LIBRARY=\"${PostgreSQL_LIBRARY}\"")
+endif()
+if(ENABLE_ODBC AND ODBC_FOUND AND ODBC_LIBRARIES)
+    target_compile_definitions(${LIB_OUTPUT_NAME} PRIVATE
+        "WXDATABASE_ODBC_LIBRARY=\"${ODBC_LIBRARIES}\"")
+endif()
 if(FREETDS_BUILD_TARGET)
     add_dependencies(${LIB_OUTPUT_NAME} ${FREETDS_BUILD_TARGET})
 endif()
 if(BUILD_SAMPLE) #build Samples
 	set(SAMPLE_CONF_FILENAME wxDatabaseApp.conf)
 	set(SAMPLE_CONF_SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/samples/${SAMPLE_CONF_FILENAME})
-	set(SAMPLE_CONF_TARGET ${CMAKE_CURRENT_BINARY_DIR}/${SAMPLE_CONF_FILENAME})
+	set(SAMPLE_CONF_TARGET ${EXECUTABLE_OUTPUT_PATH}/${SAMPLE_CONF_FILENAME})
     link_directories(${CMAKE_CURRENT_SOURCE_DIR}/build)
 	add_executable(wxDatabaseApp ${CMAKE_CURRENT_SOURCE_DIR}/samples/wxDatabaseApp.cpp)
+	target_compile_features(wxDatabaseApp PRIVATE cxx_std_11)
 	target_sources(wxDatabaseApp PUBLIC ${SAMPLE_CONF_SOURCE})
 	target_link_libraries(wxDatabaseApp ${LIB_OUTPUT_NAME} ${wxWidgets_LIBRARIES}) 
 	add_custom_command(
