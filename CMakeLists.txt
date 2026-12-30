@@ -279,17 +279,15 @@ if(BUILD_SAMPLE) #build Samples
 	set(SAMPLE_CONF_FILENAME wxDatabaseApp.conf)
 	set(SAMPLE_CONF_SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/samples/${SAMPLE_CONF_FILENAME})
 	set(SAMPLE_CONF_TARGET ${EXECUTABLE_OUTPUT_PATH}/${SAMPLE_CONF_FILENAME})
+    if(NOT EXISTS ${SAMPLE_CONF_SOURCE})
+        message(FATAL_ERROR "Sample config is missing. Copy samples/wxDatabaseApp.conf.prototype to samples/wxDatabaseApp.conf and edit it before configuring.")
+    endif()
+    file(MAKE_DIRECTORY ${EXECUTABLE_OUTPUT_PATH})
+    configure_file(${SAMPLE_CONF_SOURCE} ${SAMPLE_CONF_TARGET} COPYONLY)
     link_directories(${CMAKE_CURRENT_SOURCE_DIR}/build)
 	add_executable(wxDatabaseApp ${CMAKE_CURRENT_SOURCE_DIR}/samples/wxDatabaseApp.cpp)
 	target_compile_features(wxDatabaseApp PRIVATE cxx_std_11)
-	target_sources(wxDatabaseApp PUBLIC ${SAMPLE_CONF_SOURCE})
 	target_link_libraries(wxDatabaseApp ${LIB_OUTPUT_NAME} ${wxWidgets_LIBRARIES}) 
-	add_custom_command(
-			TARGET wxDatabaseApp POST_BUILD
-			COMMAND ${CMAKE_COMMAND} -E copy
-					${SAMPLE_CONF_SOURCE}
-					${SAMPLE_CONF_TARGET}
-	)
 	if(WIN32)
 		set_target_properties(wxDatabaseApp PROPERTIES LINK_FLAGS_DEBUG "/SUBSYSTEM:CONSOLE /ENTRY:wxDatabaseApp::OnRun")
 		set_target_properties(wxDatabaseApp PROPERTIES LINK_FLAGS_RELEASE "/SUBSYSTEM:CONSOLE /ENTRY:wxDatabaseApp::OnRun")

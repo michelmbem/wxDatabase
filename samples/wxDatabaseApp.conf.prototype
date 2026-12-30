@@ -1,5 +1,5 @@
 ; Connection templates used by wxDatabaseApp.
-; Replace these values with credentials and server settings for your environment.
+; Copy this file to wxDatabaseApp.conf and edit the copy for your environment.
 
 [SQLite]
 database=wxDatabase.db
