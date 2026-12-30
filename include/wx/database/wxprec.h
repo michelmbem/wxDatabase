@@ -86,8 +86,13 @@
 	#include "wx/database/odbc/odbc_resultset_metadata.h" 
 #endif
 #if wxUSE_DATABASE_TDS
+	#include <config.h>
 	#include <freetds/tds.h>
-	#include <freetds/convert.h>
+	#if __has_include(<freetds/convert.h>)
+		#include <freetds/convert.h>
+	#else
+		#include <freetds/tds/convert.h>
+	#endif
 	#include "wx/database/tds/tds_columndata.h"
 	#include "wx/database/tds/tds_database.h"
 	#include "wx/database/tds/tds_preparedstatement.h"

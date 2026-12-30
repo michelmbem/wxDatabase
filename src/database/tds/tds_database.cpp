@@ -943,12 +943,12 @@ TDSPARAMINFO* wxTdsDatabase::GetParameters(const wxString& strQuery)
 			TDSCOLUMN* col = params->columns[params->num_cols-1];
 			if (bUnicode)
 			{
-				tds_set_param_type(m_pDatabase->conn, col, XSYBNVARCHAR);
+				tds_set_param_type(m_pDatabase->conn, col, XSYBNVARCHAR, 0);
 				col->column_varint_size = 8;
 			}
 			else
 			{
-				tds_set_param_type(m_pDatabase->conn, col, XSYBVARCHAR);
+				tds_set_param_type(m_pDatabase->conn, col, XSYBVARCHAR, 8000);
 				col->column_size = 8000;
 				col->on_server.column_size = 8000;
 				col->column_cur_size = 8000;

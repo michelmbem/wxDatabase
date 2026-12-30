@@ -2,6 +2,20 @@
 
 #if wxUSE_DATABASE_TDS
 
+static bool wxTdsIsBlobType(TDS_SERVER_TYPE type)
+{
+	switch (type)
+	{
+	case SYBTEXT:
+	case SYBNTEXT:
+	case SYBIMAGE:
+	case SYBUNITEXT:
+		return true;
+	default:
+		return false;
+	}
+}
+
 // ctor
 wxTdsResultSet::wxTdsResultSet(TDSSOCKET* pDatabase)
  : wxDatabaseResultSet()
@@ -278,7 +292,7 @@ void* wxTdsResultSet::GetResultBlob(int nField, wxMemoryBuffer& Buffer)
   if (curcol->column_cur_size < 0)
     return NULL;
 
-  if (is_blob_type(curcol->column_type))
+  if (wxTdsIsBlobType(curcol->column_type))
   {
     TDSBLOB *blob = (TDSBLOB*) src;
 

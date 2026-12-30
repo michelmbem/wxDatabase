@@ -11,6 +11,11 @@ if (NOT CMAKE_VERSION VERSION_LESS "3.13")
     cmake_policy(SET CMP0077 NEW)
 endif()
 
+if (NOT CMAKE_VERSION VERSION_LESS "3.12")
+    # find_package() honors FreeTDS_ROOT when locating non-standard installs.
+    cmake_policy(SET CMP0074 NEW)
+endif()
+
 project (wxDatabase)
 string(TOLOWER ${PROJECT_NAME} LIB_OUTPUT_NAME) 
 
@@ -170,6 +175,12 @@ endif (ENABLE_PGS)
 if (ENABLE_TDS)
     find_package(FreeTDS REQUIRED)
     if(FreeTDS_FOUND)
+        if(FreeTDS_HAS_OPENSSL)
+            find_package(OpenSSL REQUIRED)
+            find_package(Threads REQUIRED)
+            list(APPEND FreeTDS_LIBRARIES OpenSSL::SSL OpenSSL::Crypto Threads::Threads)
+        endif()
+
         # Add the directories containing the public and internal FreeTDS headers.
         include_directories(${FreeTDS_INCLUDE_DIRS})
         
